@@ -10,7 +10,7 @@ Sources with absent credentials are skipped, not fatal.
 """
 import datetime as dt, http.server, json, os, threading, time, traceback
 from . import store, publish as publish_mod, config
-from .sources import github_traffic, gsc, cf_rum, cf_edge, gsc_index, ga4
+from .sources import github_traffic, gsc, cf_rum, cf_edge, gsc_index, ga4, fp_events
 
 STATE = {"started": False, "collected": False, "last": None}
 
@@ -72,8 +72,27 @@ def run_cycle(dsn):
         _run_edge(dsn, results, cf)
     else:
         print("cf_rum: no CF_ANALYTICS_TOKEN, skipped", flush=True)
+    _run_fp_events(dsn, results)
     _publish_dashboard(dsn, results)
     return results
+
+
+def _skip_fp_events(dsn, results, reason):
+    store.log_run(dsn, "fp_events", "skipped", 0, reason)
+    results["fp_events"] = f"skipped: {reason}"
+    print(f"fp_events: {reason}, skipped", flush=True)
+
+
+def _run_fp_events(dsn, results):
+    token = _env("CF_EVENTS_TOKEN")
+    account_id = _env("CF_ACCOUNT_ID")
+    if not token:
+        _skip_fp_events(dsn, results, "no CF_EVENTS_TOKEN")
+    elif not account_id:
+        _skip_fp_events(dsn, results, "no CF_ACCOUNT_ID")
+    else:
+        _run(dsn, results, "fp_events",
+             lambda: fp_events.collect(token, account_id, days=3))
 
 
 def _edge_days(dsn):
@@ -164,6 +183,8 @@ def _run(dsn, results, name, fn):
         store.log_run(dsn, name, "ok", rows)
         results[name] = rows
         print(f"{name}: upserted {rows} rows", flush=True)
+    except fp_events.DatasetMissing:
+        _skip_fp_events(dsn, results, "estate_events dataset absent")
     except Exception as e:
         store.log_run(dsn, name, "error", 0, str(e))
         results[name] = f"error: {e}"

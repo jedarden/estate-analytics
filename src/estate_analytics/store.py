@@ -12,15 +12,38 @@ def ensure_schema(dsn):
             cur.execute(mig)
 
 def upsert(dsn, table_rows):
-    """table_rows: {table: [row_tuple, ...]}. Returns total rows upserted."""
+    """table_rows: {table: [row_tuple, ...]}. Returns inserted/updated row count."""
     total = 0
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
         for table, rows in table_rows.items():
+            if table == "fp_events":
+                total += _upsert_fp_events(cur, rows)
+                continue
             sql = schema.UPSERTS[table]
             for row in rows:
                 cur.execute(sql, row)
             total += len(rows)
     return total
+
+
+def _upsert_fp_events(cur, rows):
+    """Only newly inserted event IDs contribute to the weighted daily count.
+
+    Raw inserts and rollup increments share the caller's transaction, so a
+    failed batch cannot leave one side of the archive ahead of the other.
+    """
+    daily = {}
+    inserted = 0
+    for row in rows:
+        cur.execute(schema.UPSERTS["fp_events"], row)
+        if cur.fetchone() is None:
+            continue
+        inserted += 1
+        key = (row[1].date(), row[3], row[4], row[5], row[7], row[13])
+        daily[key] = daily.get(key, 0) + row[17]
+    for key, count in daily.items():
+        cur.execute(schema.UPSERTS["fp_events_daily"], (*key, count))
+    return inserted
 
 def log_run(dsn, source, status, rows, message=""):
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:

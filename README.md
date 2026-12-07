@@ -10,7 +10,7 @@ windows update existing rows instead of double-counting them.
 > their own owner, database, and source credentials.
 
 A single long-lived collector (Deployment with an internal daily scheduler — no
-k8s CronJobs in this estate) pulls three sources and upserts into tables keyed
+k8s CronJobs in this estate) pulls the configured sources and upserts into tables keyed
 by natural primary keys, so overlapping windows re-collect the same rows instead
 of duplicating them:
 
@@ -20,6 +20,7 @@ of duplicating them:
 | Google Search Console (armed; needs SA key) | trailing 7 days | `gsc_daily` | `(site, day, page, query)` |
 | Cloudflare Web Analytics RUM (armed; needs token) | trailing 3 days | `cf_rum_daily` | `(day, host, path, referer_host)` |
 | Cloudflare edge requests, zone-scoped, client-facing only (needs token with Zone Analytics: Read + `CF_ZONES`) | trailing 3 days; 32 on first run | `cf_edge_daily` (crawler classes), `cf_googlebot_paths_daily` (Googlebot by path class), `cf_pages_functions_daily` | `(day, host, agent_class, status_class)` / `(day, host, path_class, status_class)` / `(day, project, status)` |
+| First-party events, Workers Analytics Engine `estate_events` (needs Account Analytics: Read) | trailing 3 days | `fp_events` raw, `fp_events_daily` weighted counts | `event_id` / `(day, site, path, event, subid, bot_class)` |
 | Google Analytics 4 (needs `GA4_PROPERTIES`; reuses the Search Console SA) | trailing 7 days, overwritten (GA revises recent days) | `ga4_daily` (channel/source/country), `ga4_pages_daily` | `(property, day, channel, source, country)` / `(property, day, host, path)` |
 | Search Console URL Inspection sample (needs SA key + `GSC_INDEX_SAMPLE`) | weekly, fixed hash-stable sample per page class | `gsc_index_sample` | `(sample_day, site, url)` |
 
@@ -48,6 +49,7 @@ because GitHub retains 14 days).
 | `CF_ZONES` | optional | `host=zone_id,...` — enables the edge source for those hosts (token needs Zone Analytics: Read and Cloudflare Pages: Read) |
 | `CF_PATH_CLASSES` | no | `host=/prefix/:class,...;host2=...` — Googlebot path classes per host; robots, sitemap, llms, markdown, home and asset are classified before these |
 | `CF_EDGE_DAYS` / `CF_EDGE_BACKFILL_DAYS` | no (3 / 32) | edge window; the backfill window applies while `cf_edge_daily` is empty |
+| `CF_EVENTS_TOKEN` | optional | Account Analytics: Read token for WAE SQL, sourced from the optional `estate-analytics-events` ExternalSecret. `CF_ACCOUNT_ID` is also required. The existing `CF_ANALYTICS_TOKEN` returned HTTP 403 on this endpoint at integration time. |
 | `GSC_INDEX_SAMPLE` | optional | `sc-domain:x=/prefix/:N,...;sc-domain:y=...` — URLs per page class to inspect; enables the weekly sample |
 | `GSC_INDEX_EVERY_DAYS` | no (7) | sample cadence, paced off the last successful `gsc_index` run |
 | `GA4_PROPERTIES` | optional | `label=propertyId,...` (e.g. `halfonadouble.com=123456789`); enables GA4. The `GSC_SA_JSON` identity needs Viewer on each property and the Analytics Data API enabled in its GCP project |
@@ -57,6 +59,13 @@ because GitHub retains 14 days).
 | `DEST_S3_PREFIX` | no (`estate-analytics`) | bucket prefix; datasets land at `<prefix>/data/*.json` |
 
 Absent optional credentials skip that source with a log line — never a crash.
+`fp_events` also writes a `collect_runs` row with status `skipped` and a reason
+when its token, account ID, or `estate_events` dataset is absent. Its frozen v1
+positions follow organic-seo's plan (§7.1, DN-7); the shared writer fixture is
+planned at `tests/fixtures/event-v1.json` in that repository. The
+raw table keeps every `bot_class`; readers filter bots when needed. Daily
+`count` sums `_sample_interval` only for newly inserted event IDs, so the
+overlapping window does not double-count.
 
 ## Dashboard publish
 

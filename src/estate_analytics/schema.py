@@ -124,6 +124,38 @@ DDL = [
         engagement_sec double precision NOT NULL,
         PRIMARY KEY (property, day, host, path)
     )""",
+    # Keep every v1 position, including the indexed site and the blob site.
+    # Classification is retained in raw data and only filtered by readers.
+    """CREATE TABLE IF NOT EXISTS fp_events (
+        event_id       text             PRIMARY KEY,
+        timestamp      timestamptz      NOT NULL,
+        index_site     text             NOT NULL,
+        site           text             NOT NULL,
+        path           text             NOT NULL,
+        event          text             NOT NULL,
+        link_id        text             NOT NULL,
+        subid          text             NOT NULL,
+        ref_host       text             NOT NULL,
+        utm_source     text             NOT NULL,
+        utm_medium     text             NOT NULL,
+        utm_campaign   text             NOT NULL,
+        country        text             NOT NULL,
+        bot_class      text             NOT NULL,
+        pv_id          text             NOT NULL,
+        schema_version text             NOT NULL,
+        value          double precision NOT NULL,
+        weight         bigint           NOT NULL CHECK (weight >= 1)
+    )""",
+    """CREATE TABLE IF NOT EXISTS fp_events_daily (
+        day       date   NOT NULL,
+        site      text   NOT NULL,
+        path      text   NOT NULL,
+        event     text   NOT NULL,
+        subid     text   NOT NULL,
+        bot_class text   NOT NULL,
+        count     bigint NOT NULL,
+        PRIMARY KEY (day, site, path, event, subid, bot_class)
+    )""",
     """CREATE TABLE IF NOT EXISTS collect_runs (
         id            bigserial   PRIMARY KEY,
         started_at    timestamptz NOT NULL DEFAULT now(),
@@ -136,6 +168,19 @@ DDL = [
 ]
 
 UPSERTS = {
+    "fp_events": """
+        INSERT INTO fp_events
+            (event_id, timestamp, index_site, site, path, event, link_id, subid,
+             ref_host, utm_source, utm_medium, utm_campaign, country, bot_class,
+             pv_id, schema_version, value, weight)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (event_id) DO NOTHING
+        RETURNING event_id""",
+    "fp_events_daily": """
+        INSERT INTO fp_events_daily (day, site, path, event, subid, bot_class, count)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (day, site, path, event, subid, bot_class) DO UPDATE SET
+            count = fp_events_daily.count + EXCLUDED.count""",
     # Counts for the current (partial) day grow between collections; GREATEST keeps
     # the fullest observation. Fully elapsed days are stable, so this is exact.
     "repo_traffic_daily": """

@@ -1,0 +1,48 @@
+{
+  "meta": [
+    {"name": "timestamp", "type": "DateTime"},
+    {"name": "_sample_interval", "type": "UInt32"},
+    {"name": "index1", "type": "String"},
+    {"name": "blob1", "type": "String"},
+    {"name": "blob2", "type": "String"},
+    {"name": "blob3", "type": "String"},
+    {"name": "blob4", "type": "String"},
+    {"name": "blob5", "type": "String"},
+    {"name": "blob6", "type": "String"},
+    {"name": "blob7", "type": "String"},
+    {"name": "blob8", "type": "String"},
+    {"name": "blob9", "type": "String"},
+    {"name": "blob10", "type": "String"},
+    {"name": "blob11", "type": "String"},
+    {"name": "blob12", "type": "String"},
+    {"name": "blob13", "type": "String"},
+    {"name": "blob14", "type": "String"},
+    {"name": "double1", "type": "Float64"}
+  ],
+  "data": [
+    {
+      "timestamp": "2026-12-06 09:10:11", "_sample_interval": 4,
+      "index1": "example.test", "blob1": "event-a", "blob2": "example.test",
+      "blob3": "/offer", "blob4": "click_out", "blob5": "link-a",
+      "blob6": "sub-a", "blob7": "search.test", "blob8": "newsletter",
+      "blob9": "email", "blob10": "launch", "blob11": "US",
+      "blob12": "human", "blob13": "pv-a", "blob14": "1", "double1": 3.5
+    },
+    {
+      "timestamp": "2026-12-06 09:10:12", "_sample_interval": 2,
+      "index1": "example.test", "blob1": "event-b", "blob2": "example.test",
+      "blob3": "/offer", "blob4": "click_out", "blob5": "link-b",
+      "blob6": "sub-a", "blob7": "", "blob8": "", "blob9": "",
+      "blob10": "", "blob11": "CA", "blob12": "verified_bot",
+      "blob13": "pv-b", "blob14": "1", "double1": 0
+    },
+    {
+      "timestamp": "2026-12-06 09:10:13", "_sample_interval": 1,
+      "index1": "example.test", "blob1": "event-future", "blob2": "example.test",
+      "blob3": "/offer", "blob4": "pageview", "blob5": "", "blob6": "",
+      "blob7": "", "blob8": "", "blob9": "", "blob10": "", "blob11": "",
+      "blob12": "human", "blob13": "pv-c", "blob14": "2", "double1": 0
+    }
+  ],
+  "rows": 3
+}
