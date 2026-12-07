@@ -10,7 +10,7 @@ Sources with absent credentials are skipped, not fatal.
 """
 import datetime as dt, http.server, json, os, threading, time, traceback
 from . import store, publish as publish_mod, config
-from .sources import github_traffic, gsc, cf_rum, cf_edge, gsc_index, ga4, fp_events
+from .sources import github_traffic, gsc, cf_rum, cf_edge, gsc_index, ga4, fp_events, tiktok
 
 STATE = {"started": False, "collected": False, "last": None}
 
@@ -73,8 +73,24 @@ def run_cycle(dsn):
     else:
         print("cf_rum: no CF_ANALYTICS_TOKEN, skipped", flush=True)
     _run_fp_events(dsn, results)
+    _run_tiktok(dsn, results)
     _publish_dashboard(dsn, results)
     return results
+
+
+def _run_tiktok(dsn, results):
+    """Mirror the private tiktok-engine repo. The read-scoped Forgejo token
+    arrives by ExternalSecret as content; its absence skips the leg with a
+    logged reason so a deployment can precede the provisioning step."""
+    token = _env("TIKTOK_REPO_TOKEN")
+    if not token:
+        reason = "no TIKTOK_REPO_TOKEN"
+        store.log_run(dsn, "tiktok", "skipped", 0, reason)
+        results["tiktok"] = f"skipped: {reason}"
+        print(f"tiktok: {reason}, skipped", flush=True)
+        return
+    _run(dsn, results, "tiktok", lambda: tiktok.collect(
+        token, user=_env("TIKTOK_REPO_USER", tiktok.DEFAULT_USER)))
 
 
 def _skip_fp_events(dsn, results, reason):

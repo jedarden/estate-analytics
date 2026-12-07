@@ -174,6 +174,62 @@ DDL = [
         count     bigint NOT NULL,
         PRIMARY KEY (day, site, path, event, subid, bot_class)
     )""",
+    # Mirror of the private jedarden/tiktok-engine git repo (its DN-16). The
+    # engine stays the source of truth; this is a daily read-only copy. A
+    # snapshot row is one observed checkpoint of one post from one capture
+    # path, so (post_id, checkpoint, source) is the natural key and the latest
+    # capturedAt within a source wins -- re-capturing 7d a week later is a
+    # fuller observation of the same checkpoint, not a second checkpoint.
+    """CREATE TABLE IF NOT EXISTS tiktok_accounts (
+        alias      text        NOT NULL,
+        niche      text        NOT NULL DEFAULT '',
+        handle     text        NOT NULL DEFAULT '',
+        status     text        NOT NULL DEFAULT '',
+        created_at date,
+        PRIMARY KEY (alias)
+    )""",
+    """CREATE TABLE IF NOT EXISTS tiktok_posts (
+        post_id     text        NOT NULL,
+        deck_id     text        NOT NULL DEFAULT '',
+        account     text        NOT NULL,
+        posted_at   timestamptz NOT NULL,
+        url         text        NOT NULL DEFAULT '',
+        mode        text        NOT NULL DEFAULT '',
+        ai_label_on boolean     NOT NULL DEFAULT false,
+        status      text        NOT NULL DEFAULT '',
+        PRIMARY KEY (post_id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS tiktok_snapshots (
+        post_id           text             NOT NULL,
+        checkpoint        text             NOT NULL,
+        source            text             NOT NULL,
+        captured_at       timestamptz      NOT NULL,
+        views             bigint           NOT NULL DEFAULT 0,
+        likes             bigint           NOT NULL DEFAULT 0,
+        comments          bigint           NOT NULL DEFAULT 0,
+        shares            bigint           NOT NULL DEFAULT 0,
+        saves             bigint           NOT NULL DEFAULT 0,
+        followers_gained  bigint           NOT NULL DEFAULT 0,
+        avg_watch_seconds double precision,
+        full_watch_rate   double precision,
+        PRIMARY KEY (post_id, checkpoint, source)
+    )""",
+    """CREATE TABLE IF NOT EXISTS tiktok_experiments (
+        exp_id             text             NOT NULL,
+        account            text             NOT NULL DEFAULT '',
+        variable           text             NOT NULL DEFAULT '',
+        arm_a              text             NOT NULL DEFAULT '',
+        arm_b              text             NOT NULL DEFAULT '',
+        status             text             NOT NULL DEFAULT '',
+        start_date         date,
+        outcome            text             NOT NULL DEFAULT '',
+        call               text             NOT NULL DEFAULT '',
+        decided_at         timestamptz,
+        n_a                integer          NOT NULL DEFAULT 0,
+        n_b                integer          NOT NULL DEFAULT 0,
+        diff_median_log10  double precision,
+        PRIMARY KEY (exp_id)
+    )""",
     """CREATE TABLE IF NOT EXISTS collect_runs (
         id            bigserial   PRIMARY KEY,
         started_at    timestamptz NOT NULL DEFAULT now(),
@@ -186,6 +242,52 @@ DDL = [
 ]
 
 UPSERTS = {
+    # tiktok_* are mirrors, not observations: the engine's git history is the
+    # durable record, so the mirror simply becomes the file contents.
+    "tiktok_accounts": """
+        INSERT INTO tiktok_accounts (alias, niche, handle, status, created_at)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (alias) DO UPDATE SET
+            niche = EXCLUDED.niche, handle = EXCLUDED.handle,
+            status = EXCLUDED.status, created_at = EXCLUDED.created_at""",
+    "tiktok_posts": """
+        INSERT INTO tiktok_posts
+            (post_id, deck_id, account, posted_at, url, mode, ai_label_on, status)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (post_id) DO UPDATE SET
+            deck_id = EXCLUDED.deck_id, account = EXCLUDED.account,
+            posted_at = EXCLUDED.posted_at, url = EXCLUDED.url,
+            mode = EXCLUDED.mode, ai_label_on = EXCLUDED.ai_label_on,
+            status = EXCLUDED.status""",
+    # A checkpoint re-captured later by the same source supersedes it, so the
+    # write is guarded on captured_at: a stale line (old export replayed) never
+    # rolls an already-stored observation backwards.
+    "tiktok_snapshots": """
+        INSERT INTO tiktok_snapshots
+            (post_id, checkpoint, source, captured_at, views, likes, comments,
+             shares, saves, followers_gained, avg_watch_seconds, full_watch_rate)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (post_id, checkpoint, source) DO UPDATE SET
+            captured_at       = EXCLUDED.captured_at,
+            views             = EXCLUDED.views, likes = EXCLUDED.likes,
+            comments          = EXCLUDED.comments, shares = EXCLUDED.shares,
+            saves             = EXCLUDED.saves,
+            followers_gained  = EXCLUDED.followers_gained,
+            avg_watch_seconds = EXCLUDED.avg_watch_seconds,
+            full_watch_rate   = EXCLUDED.full_watch_rate
+        WHERE EXCLUDED.captured_at >= tiktok_snapshots.captured_at""",
+    "tiktok_experiments": """
+        INSERT INTO tiktok_experiments
+            (exp_id, account, variable, arm_a, arm_b, status, start_date,
+             outcome, call, decided_at, n_a, n_b, diff_median_log10)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (exp_id) DO UPDATE SET
+            account = EXCLUDED.account, variable = EXCLUDED.variable,
+            arm_a = EXCLUDED.arm_a, arm_b = EXCLUDED.arm_b,
+            status = EXCLUDED.status, start_date = EXCLUDED.start_date,
+            outcome = EXCLUDED.outcome, call = EXCLUDED.call,
+            decided_at = EXCLUDED.decided_at, n_a = EXCLUDED.n_a,
+            n_b = EXCLUDED.n_b, diff_median_log10 = EXCLUDED.diff_median_log10""",
     "fp_events": """
         INSERT INTO fp_events
             (event_id, timestamp, index_site, site, path, event, link_id, subid,

@@ -14,7 +14,11 @@ class FakeCursor:
 class FakeConn:
     def __init__(self, per_query): self.per_query, self.calls = per_query, []
     def cursor(self):
-        name = list(publish.QUERIES)[len(self.calls)]
+        names = list(publish.QUERIES)
+        # Beyond the QUERIES loop the stitched collectors (site-daily,
+        # tiktok-weekly) run their own SQL; the defaults cover them.
+        name = names[len(self.calls)] if len(self.calls) < len(names) \
+            else f"stitched-{len(self.calls)}"
         self.calls.append(name)
         rows, cols = self.per_query.get(name, ([], ["x"]))
         return FakeCursor(rows, cols)
@@ -42,12 +46,14 @@ def test_dates_and_decimals_survive_json():
 def test_publish_writes_every_dataset_plus_meta():
     s3 = FakeS3()
     n = publish.publish(_conn(), s3, "dashboard-site", "estate-analytics")
-    assert n == len(publish.QUERIES) + 2
+    # Every QUERIES dataset, plus the two stitched collectors, plus meta.
+    assert n == len(publish.QUERIES) + 3
     keys = set(s3.objects)
     assert "estate-analytics/data/meta.json" in keys
     for q in publish.QUERIES:
         assert f"estate-analytics/data/{q}.json" in keys
     assert "estate-analytics/data/site-daily.json" in keys
+    assert "estate-analytics/data/tiktok-weekly.json" in keys
 
 def test_publish_writes_under_the_data_prefix_only():
     """dashboard-site CI syncs the repo over the bucket but excludes */data/*.
@@ -120,7 +126,8 @@ def test_site_daily_publish_from_fixture_tables():
     yesterday = today - dt.timedelta(days=1)
     outside = today - dt.timedelta(days=400)
     db = sqlite3.connect(":memory:")
-    for table in ("gsc_date_daily", "cf_rum_site_daily", "fp_events_daily"):
+    for table in ("gsc_date_daily", "cf_rum_site_daily", "fp_events_daily",
+                  "tiktok_posts", "tiktok_snapshots", "tiktok_experiments"):
         db.execute(next(ddl for ddl in schema.DDL if f"{table} (" in ddl))
     db.executemany("INSERT INTO gsc_date_daily VALUES (?, ?, ?, ?)", [
         ("sc-domain:alpha.test", today.isoformat(), 5, 28),
@@ -157,6 +164,42 @@ def test_site_daily_publish_from_fixture_tables():
     assert by_host["beta.test"]["gsc_clicks"] is None
     assert by_host["beta.test"]["cf_rum_visits"] == 0
     assert by_host["beta.test"]["human_click_outs"] is None
+
+
+def test_tiktok_weekly_posts_median_and_experiments_from_fixture_tables():
+    """One row per account per ISO week. A post's views_7d is its '7d'
+    checkpoint (MAX across capture sources); weeks with no observed 7d views
+    publish null rather than zero, like site-daily does for absent sources."""
+    db = sqlite3.connect(":memory:")
+    for table in ("tiktok_posts", "tiktok_snapshots", "tiktok_experiments"):
+        db.execute(next(d for d in schema.DDL if f"{table} (" in d))
+    db.executemany(schema.UPSERTS["tiktok_posts"].replace("%s", "?"), [
+        ("p1@a1", "d1", "a1-money", "2026-11-24 15:05:00+00:00", "u", "manual", 1, "live"),
+        ("p2@a1", "d2", "a1-money", "2026-12-01 15:10:00+00:00", "", "api_inbox", 0, "live"),
+        ("p3@a1", "d3", "a1-money", "2026-11-26 09:00:00+00:00", "", "manual", 1, "live"),
+    ])
+    # p1's 7d checkpoint exists from two sources (1980 captured by phone,
+    # 1991 by studio export) -- the join must count the post once, not twice.
+    db.executemany(schema.UPSERTS["tiktok_snapshots"].replace("%s", "?"), [
+        ("p1@a1", "7d", "phone_capture", "2026-12-01 15:20:00", 1980, 0, 0, 0, 0, 0, None, None),
+        ("p1@a1", "7d", "studio_export", "2026-12-01 18:00:00", 1991, 0, 0, 0, 0, 0, None, None),
+        ("p3@a1", "7d", "phone_capture", "2026-12-03 09:00:00", 812, 0, 0, 0, 0, 0, None, None),
+        ("p3@a1", "1h", "phone_capture", "2026-11-26 10:00:00", 412, 0, 0, 0, 0, 0, None, None),
+    ])
+    db.executemany(schema.UPSERTS["tiktok_experiments"].replace("%s", "?"), [
+        ("exp-001", "a1-money", "hook_form", "A", "B", "concluded", "2026-11-23",
+         "A leads", "keep", "2026-12-01 20:00:00", 6, 5, 0.18),
+        ("exp-002", "a1-money", "format", "A", "B", "running", "2026-11-25",
+         "", "", None, 0, 0, None),
+    ])
+    assert publish.collect_tiktok_weekly(FixtureConn(db)) == [
+        {"account": "a1-money", "week": "2026-W48", "posts": 2,
+         "median_views_7d": (812 + 1991) / 2,
+         "experiments": [
+             {"id": "exp-001", "status": "concluded", "outcome": "A leads", "call": "keep"},
+             {"id": "exp-002", "status": "running", "outcome": "", "call": ""}]},
+        {"account": "a1-money", "week": "2026-W49", "posts": 1,
+         "median_views_7d": None, "experiments": []}]
 
 
 def test_publish_failure_does_not_fail_cycle_even_if_error_log_fails(monkeypatch):

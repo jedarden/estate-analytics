@@ -12,7 +12,7 @@ these row counts JSON costs nothing and keeps the image free of pyarrow.
 Publishing is skipped, not fatal, when S3 credentials are absent -- the same
 discipline the optional collection sources follow.
 """
-import datetime as dt, decimal, json
+import datetime as dt, decimal, json, statistics
 from .sources import ga4, gsc_index
 
 # GA4 rows with the automation flag (see ga4.py). Every GA4 session or pageview
@@ -203,6 +203,66 @@ SITE_DAILY_COLUMNS = ("gsc_clicks", "gsc_impressions", "cf_rum_visits",
                       "cf_rum_pageviews", "human_click_outs")
 
 
+def _as_date(value):
+    """psycopg returns datetime/date; the sqlite fixture returns strings."""
+    if isinstance(value, dt.datetime):
+        return value.date()
+    if isinstance(value, dt.date):
+        return value
+    return dt.date.fromisoformat(str(value)[:10])
+
+
+def collect_tiktok_weekly(conn):
+    """Per account per ISO week: posts, median views_7d, experiments.
+
+    tiktok-engine's weekly readout is organized this way (its plan s6.2), so
+    the panel mirrors that shape. A post's views_7d is its '7d' checkpoint; a
+    post captured by two sources joins once (MAX per post). Experiments land
+    in the ISO week of prereg.startDate -- the week an experiment *begins* is
+    the week its keep/kill decision feeds. Plain SQL on purpose: this runs in
+    the sqlite-backed publish fixture as well as Postgres.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT p.post_id, p.account, p.posted_at, MAX(s.views)"
+            " FROM tiktok_posts p"
+            " LEFT JOIN tiktok_snapshots s"
+            "   ON s.post_id = p.post_id AND s.checkpoint = '7d'"
+            " GROUP BY p.post_id, p.account, p.posted_at")
+        posts = cur.fetchall()
+        cur.execute(
+            "SELECT exp_id, account, start_date, status, outcome, call"
+            " FROM tiktok_experiments")
+        experiments = cur.fetchall()
+
+    weeks = {}
+    for _post_id, account, posted_at, views in posts:
+        iso = _as_date(posted_at).isocalendar()
+        row = weeks.setdefault((account, f"{iso[0]}-W{iso[1]:02d}"),
+                               {"account": account, "posts": 0,
+                                "views_7d": [], "experiments": []})
+        row["posts"] += 1
+        if views is not None:
+            row["views_7d"].append(views)
+    for exp_id, account, start_date, status, outcome, call in experiments:
+        if start_date is None:
+            continue
+        iso = _as_date(start_date).isocalendar()
+        row = weeks.setdefault((account, f"{iso[0]}-W{iso[1]:02d}"),
+                               {"account": account, "posts": 0,
+                                "views_7d": [], "experiments": []})
+        row["experiments"].append(
+            {"id": exp_id, "status": status, "outcome": outcome, "call": call})
+
+    out = []
+    for (account, week), row in sorted(weeks.items()):
+        out.append({"account": account, "week": week, "posts": row["posts"],
+                    "median_views_7d": statistics.median(row["views_7d"])
+                    if row["views_7d"] else None,
+                    "experiments": sorted(row["experiments"], key=lambda e: e["id"])})
+    return out
+
+
 def collect_site_daily(conn, gsc_sites=(), cf_zones=(), today=None):
     """One row per configured host and day, including dates with no observations.
 
@@ -264,6 +324,7 @@ def collect_datasets(conn, gsc_sites=(), cf_zones=()):
             out[name] = [{c: _jsonable(v) for c, v in zip(cols, row)}
                          for row in cur.fetchall()]
     out["site-daily"] = collect_site_daily(conn, gsc_sites, cf_zones)
+    out["tiktok-weekly"] = collect_tiktok_weekly(conn)
     return out
 
 def build_meta(datasets):
@@ -277,6 +338,8 @@ def build_meta(datasets):
             "crawlers": max((r["day"] for r in datasets.get("crawlers", [])), default=None),
             "index_sample": max((r["sample_day"] for r in datasets.get("index-sample", [])), default=None),
             "ga4": max((r["day"] for r in datasets.get("ga4-traffic", [])), default=None),
+            "tiktok": max((r["week"] for r in datasets.get("tiktok-weekly", [])),
+                          default=None),
         },
         "ga4_automation_rule": ga4.AUTOMATION_RULE,
     }

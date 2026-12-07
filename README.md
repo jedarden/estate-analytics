@@ -23,6 +23,7 @@ of duplicating them:
 | First-party events, Workers Analytics Engine `estate_events` (needs Account Analytics: Read) | trailing 3 days | `fp_events` raw, `fp_events_daily` weighted counts | `event_id` / `(day, site, path, event, subid, bot_class)` |
 | Google Analytics 4 (needs `GA4_PROPERTIES`; reuses the Search Console SA) | trailing 7 days, overwritten (GA revises recent days) | `ga4_daily` (channel/source/country), `ga4_pages_daily` | `(property, day, channel, source, country)` / `(property, day, host, path)` |
 | Search Console URL Inspection sample (needs SA key + `GSC_INDEX_SAMPLE`) | weekly, fixed hash-stable sample per page class | `gsc_index_sample` | `(sample_day, site, url)` |
+| tiktok-engine mirror (read-scoped Forgejo token, needs `TIKTOK_REPO_TOKEN`) | full mirror; shallow fetch of `main` daily | `tiktok_accounts`, `tiktok_posts`, `tiktok_snapshots`, `tiktok_experiments` | `(alias)` / `(post_id)` / `(post_id, checkpoint, source)` / `(exp_id)` |
 
 The edge source filters `requestSource: "eyeball"` unconditionally. Cloudflare's
 dataset also carries its own internal records (Pages' Cache API lookups, whose
@@ -52,6 +53,8 @@ because GitHub retains 14 days).
 | `CF_EVENTS_TOKEN` | optional | Account Analytics: Read token for WAE SQL, sourced from the optional `estate-analytics-events` ExternalSecret. `CF_ACCOUNT_ID` is also required. The existing `CF_ANALYTICS_TOKEN` returned HTTP 403 on this endpoint at integration time. |
 | `GSC_INDEX_SAMPLE` | optional | `sc-domain:x=/prefix/:N,...;sc-domain:y=...` — URLs per page class to inspect; enables the weekly sample |
 | `GSC_INDEX_EVERY_DAYS` | no (7) | sample cadence, paced off the last successful `gsc_index` run |
+| `TIKTOK_REPO_TOKEN` | optional | Forgejo access token scoped to `read:repository` on `jedarden/tiktok-engine` (content, not a path — same convention as `GSC_SA_JSON`), from the `tiktok-engine-repo-token` ExternalSecret. Enables the tiktok leg, which shallow-fetches the private repo daily and upserts its accounts, post logs, metric snapshots and experiments. The engine repo stays the source of truth; this collector never writes back, and no `credentialRef` value is mirrored. A deploy key was the original plan (DN-16) but git.ardenone.com is Cloudflare-fronted HTTPS with no SSH listener, so a token is the only transport — the same pattern git-activity-exporter uses |
+| `TIKTOK_REPO_USER` / `TIKTOK_REPO_URL` / `TIKTOK_REPO_DIR` | no (`jedarden` / `https://git.ardenone.com/jedarden/tiktok-engine.git` / `/tmp/tiktok-engine`) | Forgejo identity and where to fetch / keep the shallow working copy. The token reaches git only via `GIT_ASKPASS` reading the process environment — never argv, never the remote URL in `.git/config` |
 | `GA4_PROPERTIES` | optional | `label=propertyId,...` (e.g. `halfonadouble.com=123456789`); enables GA4. The `GSC_SA_JSON` identity needs Viewer on each property and the Analytics Data API enabled in its GCP project |
 | `GA4_DAYS` | no (7) | GA4 window |
 | `RUN_AT_UTC_HOUR` | no (5) | daily run hour, UTC |
@@ -94,6 +97,7 @@ Three of the published datasets exist to be acted on, not just displayed:
 | `ga4-gates` | Are we at the ad-network gates? 1,000 sessions/month (Journey), 25,000 pageviews/month (Raptive), and how many sessions come from US/UK/CA/AU. Trailing 30 days, compared using the figures that exclude automation (below). | `ga4_daily` |
 | `index-gate` | What share of each page class is indexed in the latest URL Inspection sample, against the 80% Phase 1 target. | `gsc_index_sample` |
 | `striking-distance` | Which query/page pairs already rank 8-20 with >= 5 impressions (last 28 days) -- the cheapest search wins. | `gsc_daily` |
+| `tiktok-weekly` | Per tiktok-engine account per ISO week: posts, median views_7d (a post's `7d` checkpoint, MAX across capture sources), and the experiments whose `prereg.startDate` falls in that week, with status/outcome/call. Mirrors the engine's own weekly readout shape. | `tiktok_posts`, `tiktok_snapshots`, `tiktok_experiments` |
 
 The thresholds come from halfonadouble.com's growth audit
 (`docs/research/2026-09-12-pseo-growth-and-ad-monetization-audit.md`, section 3.1)
