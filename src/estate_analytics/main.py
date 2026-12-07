@@ -169,11 +169,16 @@ def _publish_dashboard(dsn, results):
             config=Config(s3={"addressing_style": _env("DEST_S3_ADDRESSING_STYLE", "path")}),
         )
         with psycopg.connect(dsn) as conn:
-            n = publish_mod.publish(conn, s3, bucket, _env("DEST_S3_PREFIX", "estate-analytics"))
+            n = publish_mod.publish(
+                conn, s3, bucket, _env("DEST_S3_PREFIX", "estate-analytics"),
+                _gsc_sites(), config.parse_pairs(_env("CF_ZONES")))
         store.log_run(dsn, "publish", "ok", n)
         print(f"publish: wrote {n} objects", flush=True)
     except Exception as e:
-        store.log_run(dsn, "publish", "error", 0, str(e))
+        try:
+            store.log_run(dsn, "publish", "error", 0, str(e))
+        except Exception as log_error:
+            print(f"publish: could not log failure ({log_error})", flush=True)
         print(f"publish: FAILED ({e})", flush=True)
         traceback.print_exc()
 

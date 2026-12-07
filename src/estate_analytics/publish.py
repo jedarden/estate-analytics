@@ -13,7 +13,7 @@ Publishing is skipped, not fatal, when S3 credentials are absent -- the same
 discipline the optional collection sources follow.
 """
 import datetime as dt, decimal, json
-from .sources import ga4
+from .sources import ga4, gsc_index
 
 # GA4 rows with the automation flag (see ga4.py). Every GA4 session or pageview
 # query reads from this instead of ga4_daily, so raw data stays stored and the
@@ -199,7 +199,62 @@ def _jsonable(v):
         return float(v)
     return v
 
-def collect_datasets(conn):
+SITE_DAILY_COLUMNS = ("gsc_clicks", "gsc_impressions", "cf_rum_visits",
+                      "cf_rum_pageviews", "human_click_outs")
+
+
+def collect_site_daily(conn, gsc_sites=(), cf_zones=(), today=None):
+    """One row per configured host and day, including dates with no observations.
+
+    A missing source stays null so a tracker cannot mistake absent collection
+    for an observed zero. The first configured GSC property wins if two map to
+    the same host; combining overlapping properties would double count traffic.
+    """
+    today = today or dt.date.today()
+    start = today - dt.timedelta(days=399)
+    site_to_host = {}
+    hosts = set()
+    for site in gsc_sites:
+        host = gsc_index.site_host(site).lower().rstrip(".")
+        if host and host not in hosts:
+            site_to_host[site] = host
+            hosts.add(host)
+    hosts.update(host.lower().rstrip(".") for host in cf_zones if host)
+    hosts.discard("")
+    if not hosts:
+        return []
+
+    days = [start + dt.timedelta(days=n) for n in range(400)]
+    data = {(day.isoformat(), host): {"day": day.isoformat(), "host": host,
+                                    **dict.fromkeys(SITE_DAILY_COLUMNS)}
+            for day in days for host in hosts}
+    queries = (
+        ("SELECT site, day, clicks, impressions FROM gsc_date_daily "
+         "WHERE day >= %s AND day <= %s", "gsc"),
+        ("SELECT host, day, visits, pageviews FROM cf_rum_site_daily "
+         "WHERE day >= %s AND day <= %s", "cf"),
+        ("SELECT site, day, SUM(count) FROM fp_events_daily "
+         "WHERE day >= %s AND day <= %s AND event = 'click_out' "
+         "AND bot_class = 'human' GROUP BY site, day", "events"),
+    )
+    for sql, source in queries:
+        with conn.cursor() as cur:
+            cur.execute(sql, (start, today))
+            for key, day, *values in cur.fetchall():
+                host = site_to_host.get(key) if source == "gsc" else key.lower().rstrip(".")
+                row = data.get((_jsonable(day), host))
+                if row is None:
+                    continue
+                if source == "gsc":
+                    row["gsc_clicks"], row["gsc_impressions"] = values
+                elif source == "cf":
+                    row["cf_rum_visits"], row["cf_rum_pageviews"] = values
+                else:
+                    row["human_click_outs"] = values[0]
+    return [data[(day.isoformat(), host)] for day in days for host in sorted(hosts)]
+
+
+def collect_datasets(conn, gsc_sites=(), cf_zones=()):
     """Run every panel query. Returns {name: [row_dict, ...]}."""
     out = {}
     for name, sql in QUERIES.items():
@@ -208,6 +263,7 @@ def collect_datasets(conn):
             cols = [d.name for d in cur.description]
             out[name] = [{c: _jsonable(v) for c, v in zip(cols, row)}
                          for row in cur.fetchall()]
+    out["site-daily"] = collect_site_daily(conn, gsc_sites, cf_zones)
     return out
 
 def build_meta(datasets):
@@ -225,9 +281,9 @@ def build_meta(datasets):
         "ga4_automation_rule": ga4.AUTOMATION_RULE,
     }
 
-def publish(conn, s3, bucket, prefix):
+def publish(conn, s3, bucket, prefix, gsc_sites=(), cf_zones=()):
     """Write every dataset plus meta.json. Returns the number of objects put."""
-    datasets = collect_datasets(conn)
+    datasets = collect_datasets(conn, gsc_sites, cf_zones)
     payloads = {f"{k}.json": v for k, v in datasets.items()}
     payloads["meta.json"] = build_meta(datasets)
     for name, body in payloads.items():

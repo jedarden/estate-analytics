@@ -17,8 +17,8 @@ of duplicating them:
 | Source | Window pulled daily | Table(s) | Dedup key |
 |---|---|---|---|
 | GitHub traffic (all public non-fork repos) | trailing 14 days | `repo_traffic_daily`, `repo_referrers_daily`, `repo_paths_daily` | `(repo, day)` / `(snapshot_day, repo, referrer\|path)` |
-| Google Search Console (armed; needs SA key) | trailing 7 days | `gsc_daily` | `(site, day, page, query)` |
-| Cloudflare Web Analytics RUM (armed; needs token) | trailing 3 days | `cf_rum_daily` | `(day, host, path, referer_host)` |
+| Google Search Console (armed; needs SA key) | trailing 7 days of page/query rows; 400 days of date totals | `gsc_daily`, `gsc_date_daily` | `(site, day, page, query)` / `(site, day)` |
+| Cloudflare Web Analytics RUM (armed; needs token) | trailing 3 days | `cf_rum_daily`, `cf_rum_site_daily` | `(day, host, path, referer_host)` / `(day, host)` |
 | Cloudflare edge requests, zone-scoped, client-facing only (needs token with Zone Analytics: Read + `CF_ZONES`) | trailing 3 days; 32 on first run | `cf_edge_daily` (crawler classes), `cf_googlebot_paths_daily` (Googlebot by path class), `cf_pages_functions_daily` | `(day, host, agent_class, status_class)` / `(day, host, path_class, status_class)` / `(day, project, status)` |
 | First-party events, Workers Analytics Engine `estate_events` (needs Account Analytics: Read) | trailing 3 days | `fp_events` raw, `fp_events_daily` weighted counts | `event_id` / `(day, site, path, event, subid, bot_class)` |
 | Google Analytics 4 (needs `GA4_PROPERTIES`; reuses the Search Console SA) | trailing 7 days, overwritten (GA revises recent days) | `ga4_daily` (channel/source/country), `ga4_pages_daily` | `(property, day, channel, source, country)` / `(property, day, host, path)` |
@@ -76,6 +76,14 @@ dashboard-site repo: its CI syncs the repo over the bucket while excluding
 `*/data/*`, so a pod's writes survive a site push. Publishing is skipped when S3
 credentials are absent and a publish failure never fails the cycle — the
 collection legs are the product, the panel is a view of them.
+
+| Dataset | Contents | Source tables |
+|---|---|---|
+| `site-daily.json` | One row per configured `GSC_SITES` or `CF_ZONES` host per day for the trailing 400 days: `day`, `host`, `gsc_clicks`, `gsc_impressions`, `cf_rum_visits`, `cf_rum_pageviews`, `human_click_outs`. Missing source observations are `null`; observed zeros remain 0. | `gsc_date_daily` (date-only totals include anonymized queries), `cf_rum_site_daily` (visits at host/day grain), `fp_events_daily` (`click_out`, `bot_class = human`) |
+
+The host/day RUM totals begin when the new collector is deployed; older days
+remain null where Cloudflare history was not archived at that grain. The
+400-day GSC date query backfills the available Search Console window.
 
 ### Decision datasets
 

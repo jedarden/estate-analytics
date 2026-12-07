@@ -42,11 +42,12 @@ def test_dates_and_decimals_survive_json():
 def test_publish_writes_every_dataset_plus_meta():
     s3 = FakeS3()
     n = publish.publish(_conn(), s3, "dashboard-site", "estate-analytics")
-    assert n == len(publish.QUERIES) + 1
+    assert n == len(publish.QUERIES) + 2
     keys = set(s3.objects)
     assert "estate-analytics/data/meta.json" in keys
     for q in publish.QUERIES:
         assert f"estate-analytics/data/{q}.json" in keys
+    assert "estate-analytics/data/site-daily.json" in keys
 
 def test_publish_writes_under_the_data_prefix_only():
     """dashboard-site CI syncs the repo over the bucket but excludes */data/*.
@@ -89,6 +90,95 @@ def test_gate_datasets_are_published_with_their_thresholds():
 import re, sqlite3
 from estate_analytics import schema
 from estate_analytics.sources import ga4
+
+
+class FixtureCursor:
+    def __init__(self, db): self.db = db
+    def execute(self, sql, params=()):
+        # The fixture exercises the new dataset's real SQL against tables.
+        # Other panel datasets are outside this fixture's contract.
+        if sql in publish.QUERIES.values():
+            self.rows, names = [], ["x"]
+        else:
+            cur = self.db.execute(sql.replace("%s", "?"),
+                                  tuple(str(value) if isinstance(value, dt.date) else value
+                                        for value in params))
+            self.rows, names = cur.fetchall(), [c[0] for c in cur.description]
+        self.description = [type("D", (), {"name": name}) for name in names]
+    def fetchall(self): return self.rows
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+
+class FixtureConn:
+    def __init__(self, db): self.db = db
+    def cursor(self): return FixtureCursor(self.db)
+
+
+def test_site_daily_publish_from_fixture_tables():
+    today = dt.date.today()
+    yesterday = today - dt.timedelta(days=1)
+    outside = today - dt.timedelta(days=400)
+    db = sqlite3.connect(":memory:")
+    for table in ("gsc_date_daily", "cf_rum_site_daily", "fp_events_daily"):
+        db.execute(next(ddl for ddl in schema.DDL if f"{table} (" in ddl))
+    db.executemany("INSERT INTO gsc_date_daily VALUES (?, ?, ?, ?)", [
+        ("sc-domain:alpha.test", today.isoformat(), 5, 28),
+        ("sc-domain:shared.test", today.isoformat(), 0, 0),
+        ("sc-domain:alpha.test", outside.isoformat(), 10, 100)])
+    db.executemany("INSERT INTO cf_rum_site_daily VALUES (?, ?, ?, ?)", [
+        (today.isoformat(), "shared.test", 7, 13),
+        (today.isoformat(), "beta.test", 0, 0),
+        (yesterday.isoformat(), "shared.test", 3, 5)])
+    db.executemany("INSERT INTO fp_events_daily VALUES (?, ?, ?, ?, ?, ?, ?)", [
+        (today.isoformat(), "shared.test", "/offer", "click_out", "a", "human", 4),
+        (today.isoformat(), "shared.test", "/offer", "click_out", "a", "verified_bot", 9),
+        (today.isoformat(), "shared.test", "/", "page_view", "a", "human", 11)])
+
+    s3 = FakeS3()
+    publish.publish(FixtureConn(db), s3, "dashboard-site", "estate-analytics",
+                    ["sc-domain:alpha.test", "sc-domain:shared.test"],
+                    {"shared.test": "zone1", "beta.test": "zone2"})
+    rows = json.loads(s3.objects["estate-analytics/data/site-daily.json"][1])
+    assert len(rows) == 3 * 400
+    assert {row["host"] for row in rows} == {"alpha.test", "shared.test", "beta.test"}
+    assert {row["day"] for row in rows} == {
+        (today - dt.timedelta(days=n)).isoformat() for n in range(400)}
+    assert set(rows[0]) == {"day", "host", *publish.SITE_DAILY_COLUMNS}
+    by_host = {row["host"]: row for row in rows if row["day"] == today.isoformat()}
+    assert by_host["alpha.test"] == {
+        "day": today.isoformat(), "host": "alpha.test", "gsc_clicks": 5,
+        "gsc_impressions": 28, "cf_rum_visits": None, "cf_rum_pageviews": None,
+        "human_click_outs": None}
+    assert by_host["shared.test"]["gsc_clicks"] == 0
+    assert by_host["shared.test"]["cf_rum_visits"] == 7
+    assert by_host["shared.test"]["cf_rum_pageviews"] == 13
+    assert by_host["shared.test"]["human_click_outs"] == 4
+    assert by_host["beta.test"]["gsc_clicks"] is None
+    assert by_host["beta.test"]["cf_rum_visits"] == 0
+    assert by_host["beta.test"]["human_click_outs"] is None
+
+
+def test_publish_failure_does_not_fail_cycle_even_if_error_log_fails(monkeypatch):
+    import contextlib
+    import boto3
+    import psycopg
+    from estate_analytics import main
+
+    @contextlib.contextmanager
+    def connect(_dsn):
+        yield _conn()
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("publish unavailable")
+
+    monkeypatch.setenv("DEST_S3_BUCKET", "dashboard-site")
+    monkeypatch.setenv("DEST_S3_ACCESS_KEY_ID", "test-key")
+    monkeypatch.setattr(boto3, "client", lambda *a, **k: FakeS3())
+    monkeypatch.setattr(psycopg, "connect", connect)
+    monkeypatch.setattr(main.publish_mod, "publish", fail)
+    monkeypatch.setattr(main.store, "log_run", fail)
+    main._publish_dashboard("dsn", {})  # must return despite both failures
 
 GA4_DATASETS = ("ga4-gates", "ga4-traffic", "ga4-countries", "ga4-automation")
 

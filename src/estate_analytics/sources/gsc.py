@@ -28,9 +28,17 @@ def collect(sa_json, site, days=7, today=None):
             "endDate": str(today),
             "dimensions": ["date", "page", "query"],
             "rowLimit": 25000}
-    out = get_json(f"{API}/sites/{urllib.parse.quote(site, safe='')}/searchAnalytics/query",
-                   {"Authorization": f"Bearer {tok}"}, method="POST", body=body)
+    url = f"{API}/sites/{urllib.parse.quote(site, safe='')}/searchAnalytics/query"
+    headers = {"Authorization": f"Bearer {tok}"}
+    out = get_json(url, headers, method="POST", body=body)
     rows = [(site, r["keys"][0], r["keys"][1], r["keys"][2],
              int(r["clicks"]), int(r["impressions"]), float(r["position"]))
             for r in out.get("rows", [])]
-    return {"gsc_daily": rows}
+    # Querying only by date recovers totals including anonymized queries; the
+    # page/query rows above are intentionally kept for existing panel views.
+    totals = get_json(url, headers, method="POST", body={
+        "startDate": str(today - dt.timedelta(days=399)),
+        "endDate": str(today), "dimensions": ["date"], "rowLimit": 25000})
+    date_rows = [(site, r["keys"][0], int(r["clicks"]), int(r["impressions"]))
+                 for r in totals.get("rows", [])]
+    return {"gsc_daily": rows, "gsc_date_daily": date_rows}

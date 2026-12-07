@@ -40,6 +40,15 @@ DDL = [
         position    double precision NOT NULL,
         PRIMARY KEY (site, day, page, query)
     )""",
+    # Date-only Search Analytics includes anonymized queries that disappear
+    # when query/page dimensions are requested.
+    """CREATE TABLE IF NOT EXISTS gsc_date_daily (
+        site        text    NOT NULL,
+        day         date    NOT NULL,
+        clicks      integer NOT NULL,
+        impressions integer NOT NULL,
+        PRIMARY KEY (site, day)
+    )""",
     # host is part of the PK because the Cloudflare token is account-scoped and
     # the account serves several unrelated sites. Without it, every site's "/"
     # collapses into one row.
@@ -50,6 +59,15 @@ DDL = [
         referer_host text    NOT NULL DEFAULT '',
         pageviews    integer NOT NULL,
         PRIMARY KEY (day, host, path, referer_host)
+    )""",
+    # Visits must be queried at host/day grain: summing path-level visits
+    # would count a single visit again for each page it touched.
+    """CREATE TABLE IF NOT EXISTS cf_rum_site_daily (
+        day       date    NOT NULL,
+        host      text    NOT NULL,
+        visits    bigint  NOT NULL,
+        pageviews bigint  NOT NULL,
+        PRIMARY KEY (day, host)
     )""",
     # Zone-scoped edge requests, client-facing only (requestSource eyeball),
     # by crawler class. Cloudflare keeps this dataset ~32 days; the table is
@@ -209,11 +227,22 @@ UPSERTS = {
         ON CONFLICT (site, day, page, query) DO UPDATE SET
             clicks = EXCLUDED.clicks, impressions = EXCLUDED.impressions,
             position = EXCLUDED.position""",
+    "gsc_date_daily": """
+        INSERT INTO gsc_date_daily (site, day, clicks, impressions)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (site, day) DO UPDATE SET
+            clicks = EXCLUDED.clicks, impressions = EXCLUDED.impressions""",
     "cf_rum_daily": """
         INSERT INTO cf_rum_daily (day, host, path, referer_host, pageviews)
         VALUES (%s, %s, %s, %s, %s)
         ON CONFLICT (day, host, path, referer_host) DO UPDATE SET
             pageviews = GREATEST(cf_rum_daily.pageviews, EXCLUDED.pageviews)""",
+    "cf_rum_site_daily": """
+        INSERT INTO cf_rum_site_daily (day, host, visits, pageviews)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (day, host) DO UPDATE SET
+            visits = GREATEST(cf_rum_site_daily.visits, EXCLUDED.visits),
+            pageviews = GREATEST(cf_rum_site_daily.pageviews, EXCLUDED.pageviews)""",
     "cf_edge_daily": """
         INSERT INTO cf_edge_daily (day, host, agent_class, status_class, requests)
         VALUES (%s, %s, %s, %s, %s)
