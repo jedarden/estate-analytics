@@ -86,6 +86,13 @@ def test_collect_pages_without_dropping_unknown_schema(monkeypatch):
     assert all("FORMAT JSON" in query for query in calls)
 
 
+def test_pagination_cursor_escapes_clickhouse_string_literals():
+    point = dt.datetime(2026, 12, 6, tzinfo=dt.timezone.utc)
+    query = fp_events._page_query(point, point + dt.timedelta(days=1),
+                                  (point, "event'\\"))
+    assert "blob1 > 'event''\\\\'" in query
+
+
 def test_absent_token_and_dataset_log_skipped_leg(monkeypatch):
     logged = []
     monkeypatch.setattr(main.store, "log_run", lambda *args: logged.append(args))

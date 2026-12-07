@@ -72,7 +72,8 @@ def parse_response(response):
 
 
 def _literal(value):
-    return "'" + value.replace("'", "''") + "'"
+    # WAE's ClickHouse dialect also treats backslash as an escape character.
+    return "'" + value.replace("\\", "\\\\").replace("'", "''") + "'"
 
 
 def _datetime_literal(value):
