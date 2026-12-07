@@ -1,0 +1,17 @@
+# NEEDLE workspace configuration — estate-analytics.
+bead_cli:
+  backend: bead-rs
+
+strands:
+  pluck:
+    exclude_labels: [human, proposal-pending, umbrella, later-phase, deferred, blocked]
+
+prompt:
+  context_files:
+    - README.md
+    - docs/plan/plan.md
+  instructions: |
+    Collectors run as a long-lived Deployment with an internal scheduler; never
+    write kind: Job or CronJob. Credentials by reference only (OpenBao paths).
+    Stage explicit paths only. Run `PYTHONPATH=src pytest tests/` before
+    closing a bead and record the command and its result in the bead notes.
