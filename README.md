@@ -144,7 +144,11 @@ same filter directly in GA, run
 ## Deploy
 
 Image `ronaldraygun/estate-analytics:<semver>` built by the `estate-analytics-build`
-Argo WorkflowTemplate on iad-ci (VERSION auto-bump flow). Manifests live in
+Argo Workflows `ci` lane on ardenone-cluster once ported (container-build
+directory mode, root `Dockerfile` + `VERSION`, `release-bump` for the auto-bump,
+via `declarative-config/k8s/ardenone-cluster/argo-events/ci-generic-sensor.yml`);
+status `NEEDS-PORT` on ardenone-cluster (ci-move-list row 20), tracked by
+`declarat-33d4f455`. Read-only status: `kubectl --server=http://traefik-ardenone-cluster:8001 -n ci get workflows`. Manifests live in
 `jedarden/declarative-config` — `k8s/ardenone-cluster/estate-analytics/` plus the
 CNPG `Database`/role/ExternalSecret in `k8s/ardenone-cluster/cnpg/`.
 
