@@ -7,11 +7,11 @@
     "shard_split": 98304,
     "shard_target": 32768
   },
-  "created_at": "2026-12-24T14:29:56.839411411Z",
-  "event_count": 70,
+  "created_at": "2026-12-24T14:33:56.701555482Z",
+  "event_count": 72,
   "format": "checkpoint-set-v2",
   "issue_count": 13,
-  "max_local_ingestion_sequence": 70,
+  "max_local_ingestion_sequence": 72,
   "profile": "native-v1",
   "receipt_count": 0,
   "redaction_record_count": 0,
@@ -19,13 +19,13 @@
   "segments": [],
   "shards": [
     {
-      "byte_length": 59452,
+      "byte_length": 59541,
       "class": "issue",
       "has_oversize_records": false,
-      "path": "set/shard/ca6f0e179a872393ec781113184bed1b740bd192a9bd5c44ac63baafbf432506.jsonl",
+      "path": "set/shard/7ef7c5ad4903f3e6b83197f375cd7c2d4132a15137f429a590923985ed845e6b.jsonl",
       "prefix": "",
       "record_count": 13,
-      "sha256": "ca6f0e179a872393ec781113184bed1b740bd192a9bd5c44ac63baafbf432506"
+      "sha256": "7ef7c5ad4903f3e6b83197f375cd7c2d4132a15137f429a590923985ed845e6b"
     },
     {
       "byte_length": 4490,
@@ -37,11 +37,11 @@
       "sha256": "dfb7a405e9536b155b596a7e43acbabea01578494a879d87f9c4799cfb2b7c70"
     }
   ],
-  "snapshot_sequence": 70,
+  "snapshot_sequence": 72,
   "store_uuid": "e6158a7e-7525-210e-2540-40b51770a77f",
   "tail": {
-    "byte_length": 31757,
-    "event_count": 70,
+    "byte_length": 32489,
+    "event_count": 72,
     "has_oversize_records": false,
     "origin_range": {
       "first": [
@@ -50,15 +50,15 @@
       ],
       "last": [
         "e6158a7e-7525-210e-2540-40b51770a77f",
-        70
+        72
       ]
     },
-    "path": "set/seg/8cd077f56184e4ff8ec11c3c0a27e1b218f4d34b22eb644b6682643285539127.jsonl",
+    "path": "set/seg/6fcd6778195c957eceb7485e9e8e02dc352b89947f4cdbd6891e8409f4fb931e.jsonl",
     "sequence_range": [
       1,
-      70
+      72
     ],
-    "sha256": "8cd077f56184e4ff8ec11c3c0a27e1b218f4d34b22eb644b6682643285539127"
+    "sha256": "6fcd6778195c957eceb7485e9e8e02dc352b89947f4cdbd6891e8409f4fb931e"
   },
-  "total_record_count": 89
+  "total_record_count": 91
 }
