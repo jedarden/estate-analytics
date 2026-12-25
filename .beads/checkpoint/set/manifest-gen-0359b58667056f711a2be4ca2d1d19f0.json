@@ -1,0 +1,86 @@
+{
+  "attempt_outcome_count": 19,
+  "bounds": {
+    "record_inline": 65536,
+    "seg_seal": 65536,
+    "shard_merge": 24576,
+    "shard_split": 98304,
+    "shard_target": 32768
+  },
+  "created_at": "2026-12-25T13:26:39.977767229Z",
+  "event_count": 161,
+  "format": "checkpoint-set-v2",
+  "issue_count": 14,
+  "max_local_ingestion_sequence": 161,
+  "profile": "native-v1",
+  "receipt_count": 0,
+  "redaction_record_count": 0,
+  "schema_version": 1,
+  "segments": [
+    {
+      "byte_length": 65338,
+      "event_count": 158,
+      "has_oversize_records": false,
+      "origin_range": {
+        "first": [
+          "e6158a7e-7525-210e-2540-40b51770a77f",
+          1
+        ],
+        "last": [
+          "e6158a7e-7525-210e-2540-40b51770a77f",
+          158
+        ]
+      },
+      "path": "set/seg/8faf0cee0fbe151179b6eb04cce3f9d448cbc72acffc72fe4050a87cfb79748a.jsonl",
+      "sequence_range": [
+        1,
+        158
+      ],
+      "sha256": "8faf0cee0fbe151179b6eb04cce3f9d448cbc72acffc72fe4050a87cfb79748a"
+    }
+  ],
+  "shards": [
+    {
+      "byte_length": 65700,
+      "class": "issue",
+      "has_oversize_records": false,
+      "path": "set/shard/fccc3deeae219098099d169f16a29f691d291c45cfc0aa983f14ebc5111a16e0.jsonl",
+      "prefix": "",
+      "record_count": 14,
+      "sha256": "fccc3deeae219098099d169f16a29f691d291c45cfc0aa983f14ebc5111a16e0"
+    },
+    {
+      "byte_length": 13148,
+      "class": "attempt_outcome",
+      "has_oversize_records": false,
+      "path": "set/shard/ff1102df67610cc663d25e207237601230c81a6034a01347e87fa21a9e6c06f8.jsonl",
+      "prefix": "",
+      "record_count": 19,
+      "sha256": "ff1102df67610cc663d25e207237601230c81a6034a01347e87fa21a9e6c06f8"
+    }
+  ],
+  "snapshot_sequence": 161,
+  "store_uuid": "e6158a7e-7525-210e-2540-40b51770a77f",
+  "tail": {
+    "byte_length": 1274,
+    "event_count": 3,
+    "has_oversize_records": false,
+    "origin_range": {
+      "first": [
+        "e6158a7e-7525-210e-2540-40b51770a77f",
+        159
+      ],
+      "last": [
+        "e6158a7e-7525-210e-2540-40b51770a77f",
+        161
+      ]
+    },
+    "path": "set/seg/5a97b42ec23eeae19d338315547989337d9090cfb360328f07af665f260ce2ae.jsonl",
+    "sequence_range": [
+      159,
+      161
+    ],
+    "sha256": "5a97b42ec23eeae19d338315547989337d9090cfb360328f07af665f260ce2ae"
+  },
+  "total_record_count": 194
+}
